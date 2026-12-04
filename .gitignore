@@ -1,0 +1,16 @@
+# Build output
+/build/
+
+# Third-party sources fetched by `make raylib`
+/vendor/
+
+# Object files and libraries
+*.o
+*.a
+*.wasm
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
