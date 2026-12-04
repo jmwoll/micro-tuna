@@ -10,7 +10,9 @@ micro-tuna listens to your guitar through the microphone and shows you, in real 
 
 The first goal is plain: open the page, allow the microphone, tune to **standard tuning (E A D G B E)**, and you're done.
 
-> **Status:** planning. This repository holds the plan and the build scaffolding. There is no code yet.
+> **Status:** first implementation of Phase 1. The pitch detector passes its self-test (`make test`). The web build has not been tested in a browser yet.
+>
+> The look is described in [STYLE.md](STYLE.md).
 
 ---
 
@@ -77,7 +79,7 @@ The general formula is `f = 440 · 2^((n − 69) / 12)`, where `n` is the MIDI n
 └───────────────────────────┴──────────────────────────────┘
 ```
 
-- **Dark palette:** near-black background, muted grey grid lines, a single accent color, and red/yellow/green only for the tuning state.
+- **Dark, warm palette:** near-black brown background, brass and ember accents, and muted rust, amber and sage for the tuning state. See [STYLE.md](STYLE.md).
 - **Responsive:** the canvas fills the browser window and reflows for phone portrait as well as desktop landscape.
 
 ### Signal pipeline
@@ -96,17 +98,17 @@ mic ─► capture buffer (float32, mono, 44.1/48 kHz)
 
 Notes on the choices:
 
-- **Pitch detection.** Use a time-domain method (**YIN** or **MPM**), not "the highest FFT bin". Guitar strings have strong harmonics, and the low E's fundamental is often weaker than its second harmonic, which would make FFT-peak picking jump an octave. YIN and MPM both handle this well and are short enough to write in plain C.
-- **Window size.** The low E2 is 82.41 Hz, about 12 ms per period. A 2048-sample window at 48 kHz (~43 ms) holds only about 3.5 periods, so we use **4096 samples** for detection, with a hop of about 512–1024 samples for responsiveness.
+- **Pitch detection.** We use the **McLeod pitch method (MPM)**, a time-domain method, not "the highest FFT bin". Guitar strings have strong harmonics, and the low E's fundamental is often weaker than its second harmonic, which would make FFT-peak picking jump an octave. YIN and MPM both handle this well and are short enough to write in plain C.
+- **Window size.** The low E2 is 82.41 Hz, about 12 ms per period. MPM works with about two periods, so a **2048-sample** window at 44.1/48 kHz (~43 ms, 3.5 periods) is enough; 96 kHz uses 4096. Detection runs once per frame on the newest window. The autocorrelation is computed with an FFT, so this is cheap.
 - **Accuracy target.** ±1 cent on a steady note. A good tuner reads well within that, and ±5 cents counts as "in tune" in the UI.
 - **FFT.** A small iterative radix-2 FFT inside the single file. It is used only for the spectrum display, not for the pitch itself.
-- **Stability.** Hold the last good reading for a short time after the note decays, and ignore pitch jumps during the attack (the first ~50 ms after a pluck).
+- **Stability.** A median over the last five readings removes one-off jumps, such as during the attack right after a pluck. The last good reading is held for about a second after the note decays.
 
 ### Microphone input
 
-raylib's audio module (`raudio`, built on miniaudio) is made for **playback**. It has no public API for recording from a microphone. We will decide between these options when the code starts:
+raylib's audio module (`raudio`, built on miniaudio) is made for **playback**. It has no public API for recording from a microphone. We chose option 1 of these two:
 
-1. **Small JavaScript bridge inside the C file (preferred).** Use Emscripten's `EM_JS` / `EM_ASYNC_JS` to call `navigator.mediaDevices.getUserMedia`, run the stream through an `AudioWorklet` (or a `ScriptProcessorNode` as a fallback), and copy the samples into a ring buffer in WASM memory that the C code reads every frame. This stays in one file and gives full control over the browser side.
+1. **Small JavaScript bridge inside the C file (implemented).** Use Emscripten's `EM_JS` / `EM_ASYNC_JS` to call `navigator.mediaDevices.getUserMedia`, run the stream through an `AudioWorklet` (or a `ScriptProcessorNode` as a fallback), and copy the samples into a ring buffer in WASM memory that the C code reads every frame. This stays in one file and gives full control over the browser side.
 2. **miniaudio capture device.** miniaudio supports capture through Web Audio. Reaching it through raylib's build needs care, because raylib does not expose a capture device.
 
 raylib still handles everything else: window, drawing, fonts, input and the main loop through `emscripten_set_main_loop`.
@@ -153,38 +155,64 @@ This needs a small model of fretted pitches (string × fret → frequency) and a
 
 ---
 
-## Building (planned)
-
-> Nothing builds yet: `src/micro_tuna.c` does not exist. These are the intended steps.
+## Building
 
 Requirements:
 
-- [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html) with `emcc` on your `PATH` (`source ./emsdk_env.sh`)
 - `make` and `git`
-- Python 3, only for a local web server
+- Python 3.10 or newer for the Emscripten SDK. macOS ships 3.9; the Makefile picks the first `python3.10`–`python3.15` it finds, or you can set `EMSDK_PYTHON=/path/to/python3`.
+
+The Emscripten SDK is installed **inside this project** (`vendor/emsdk`, about 1.6 GB, git-ignored). It is pinned to the version in the Makefile (`EMSDK_VERSION`, currently 7.0.1). Nothing is installed globally, your shell's `PATH` is not touched, and other projects keep their own Emscripten. The Makefile loads the SDK's environment only for its own commands.
 
 ```bash
-# 1. Fetch and build raylib for the web (once)
+# 1. Install the project-local Emscripten SDK (once)
+make emsdk
+
+# 2. Fetch and build raylib 5.5 for the web (once)
 make raylib
 
-# 2. Build micro-tuna to build/index.html + .js + .wasm
+# 3. Build micro-tuna to build/index.html + .js + .wasm
 make
 
-# 3. Serve it locally (the microphone needs localhost or https)
+# 4. Serve it locally (the microphone needs localhost or https)
 make serve        # then open http://localhost:8000
 ```
 
-## Planned repository layout
+To use `emcc` by hand in a terminal, load the local SDK into that shell only:
+
+```bash
+source vendor/emsdk/emsdk_env.sh
+```
+
+To remove everything that was downloaded, run `make distclean`. It deletes `build/` and `vendor/`.
+
+Two more targets work without Emscripten:
+
+```bash
+# Pitch-detector self-test on synthetic guitar signals (only needs cc)
+make test
+```
+
+```bash
+# Desktop build that plays a synthetic guitar instead of the microphone (needs raylib, e.g. brew install raylib)
+make native && ./build/micro-tuna
+```
+
+Optional fonts: put two TTF files at `assets/fonts/display.ttf` and `assets/fonts/body.ttf` (see [STYLE.md](STYLE.md) for suggestions). The build packs them in automatically. Without them, raylib's built-in font is used.
+
+## Repository layout
 
 ```
 micro-tuna/
 ├── src/
-│   └── micro_tuna.c     # the whole app: UI, audio input, DSP
+│   └── micro_tuna.c     # the whole app: UI, audio input, DSP, self-test
 ├── web/
 │   └── shell.html       # minimal dark HTML shell for the Emscripten output
+├── assets/fonts/        # optional TTF fonts (not included yet)
 ├── vendor/              # raylib checkout, fetched by `make raylib` (git-ignored)
 ├── build/               # build output (git-ignored)
 ├── Makefile
+├── STYLE.md             # look and feel
 ├── LICENSE
 └── README.md
 ```

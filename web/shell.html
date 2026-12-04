@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c0805">
+  <meta name="description" content="micro-tuna: a small guitar tuner for standard tuning that runs in your browser.">
+  <title>micro-tuna</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #0c0805; }
+    canvas { display: block; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+    #loading {
+      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+      color: #8c7050; font: italic 18px Georgia, "Times New Roman", serif; letter-spacing: 0.04em;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="loading">tuning up...</div>
+  <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+  <noscript><p style="color:#decaa8;font-family:Georgia,serif;padding:2em">micro-tuna needs JavaScript.</p></noscript>
+  <script>
+    var Module = {
+      canvas: document.getElementById("canvas"),
+      print: function (t) { console.log(t); },
+      printErr: function (t) { console.error(t); },
+      onRuntimeInitialized: function () {
+        var l = document.getElementById("loading");
+        if (l) l.style.display = "none";
+      }
+    };
+  </script>
+  {{{ SCRIPT }}}
+</body>
+</html>
