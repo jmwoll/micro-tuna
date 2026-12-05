@@ -57,13 +57,38 @@
 #define HOLD_SECONDS      1.2     /* keep showing the last note this long */
 #define FRESH_SECONDS     0.2     /* a reading younger than this is "live" */
 
-/* Standard tuning, low to high, as MIDI note numbers: E2 A2 D3 G3 B3 E4. */
-static const int   kStringMidi[6] = { 40, 45, 50, 55, 59, 64 };
-static const char *kStringName[6] = { "E2", "A2", "D3", "G3", "B3", "E4" };
-static const char *kNoteNames[12] = { "C", "C#", "D", "D#", "E", "F",
-                                      "F#", "G", "G#", "A", "A#", "B" };
+/* Guitar tunings, strings low to high, as MIDI note numbers (E2 = 40). */
+typedef struct {
+    const char *name;
+    int         midi[6];
+    int         flats;   /* name black keys as flats (Eb) rather than sharps (D#) */
+} Tuning;
 
-static float g_a4 = 440.0f; /* reference pitch, adjustable in a later phase */
+static const Tuning kTunings[] = {
+    { "Standard",        { 40, 45, 50, 55, 59, 64 }, 0 }, /* E  A  D  G  B  E  */
+    { "Half step down",  { 39, 44, 49, 54, 58, 63 }, 1 }, /* Eb Ab Db Gb Bb Eb */
+    { "Whole step down", { 38, 43, 48, 53, 57, 62 }, 0 }, /* D  G  C  F  A  D  */
+    { "Drop D",          { 38, 45, 50, 55, 59, 64 }, 0 }, /* D  A  D  G  B  E  */
+    { "Double drop D",   { 38, 45, 50, 55, 59, 62 }, 0 }, /* D  A  D  G  B  D  */
+    { "Drop C",          { 36, 43, 48, 53, 57, 62 }, 0 }, /* C  G  C  F  A  D  */
+    { "DADGAD",          { 38, 45, 50, 55, 57, 62 }, 0 }, /* D  A  D  G  A  D  */
+    { "Open D",          { 38, 45, 50, 54, 57, 62 }, 0 }, /* D  A  D  F# A  D  */
+    { "Open G",          { 38, 43, 50, 55, 59, 62 }, 0 }, /* D  G  D  G  B  D  */
+    { "Open E",          { 40, 47, 52, 56, 59, 64 }, 0 }, /* E  B  E  G# B  E  */
+    { "Open C",          { 36, 43, 48, 55, 60, 64 }, 0 }, /* C  G  C  G  C  E  */
+};
+#define NUM_TUNINGS ((int)(sizeof kTunings / sizeof kTunings[0]))
+
+static const char *kSharpNames[12] = { "C", "C#", "D", "D#", "E", "F",
+                                       "F#", "G", "G#", "A", "A#", "B" };
+static const char *kFlatNames[12]  = { "C", "Db", "D", "Eb", "E", "F",
+                                       "Gb", "G", "Ab", "A", "Bb", "B" };
+
+static float g_a4 = 440.0f;  /* reference pitch, adjustable in a later phase */
+#ifndef MT_SELFTEST
+static int   g_tuning;       /* index into kTunings */
+static int   g_chromatic;    /* 1: measure against the nearest semitone, not the nearest string */
+#endif
 
 static float freq_to_midi(float f) { return 69.0f + 12.0f * log2f(f / g_a4); }
 static float midi_to_freq(float m) { return g_a4 * powf(2.0f, (m - 69.0f) / 12.0f); }
@@ -71,20 +96,35 @@ static float midi_to_freq(float m) { return g_a4 * powf(2.0f, (m - 69.0f) / 12.0
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
 /* Index of the string whose target is closest to the given (fractional) MIDI note. */
-static int nearest_string(float midi)
+static int nearest_string(const Tuning *tu, float midi)
 {
     int best = 0;
     for (int i = 1; i < 6; i++)
-        if (fabsf(midi - kStringMidi[i]) < fabsf(midi - kStringMidi[best])) best = i;
+        if (fabsf(midi - tu->midi[i]) < fabsf(midi - tu->midi[best])) best = i;
     return best;
 }
 
-/* Writes e.g. "F#2" into buf for a (fractional) MIDI note number. */
-static void note_name(float midi, char *buf, size_t size)
+static int pitch_class(int n) { return ((n % 12) + 12) % 12; }
+
+/* 1 for the black keys, which have a sharp and a flat name. */
+static int has_accidental(int n)
+{
+    int pc = pitch_class(n);
+    return pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
+}
+
+/* Note name without octave, e.g. "F#" or "Gb". */
+static const char *pitch_name(int n, int flats)
+{
+    return (flats ? kFlatNames : kSharpNames)[pitch_class(n)];
+}
+
+/* Writes e.g. "F#2" (or "Gb2" with flats) into buf for a (fractional) MIDI note number. */
+static void note_name(float midi, int flats, char *buf, size_t size)
 {
     int n = (int)lrintf(midi);
-    int pc = ((n % 12) + 12) % 12;
-    snprintf(buf, size, "%s%d", kNoteNames[pc], n / 12 - 1);
+    int octave = (n - pitch_class(n)) / 12 - 1;
+    snprintf(buf, size, "%s%d", pitch_name(n, flats), octave);
 }
 
 #if defined(MT_SELFTEST) || !defined(__EMSCRIPTEN__)
@@ -288,15 +328,26 @@ int main(void)
     int failures = 0, checks = 0;
     float worst = 0.0f;
 
+    /* Every open-string note of every tuning, once. */
+    int notes[128], nnotes = 0;
+    for (int m = 0; m < 128; m++) {
+        int used = 0;
+        for (int k = 0; k < NUM_TUNINGS; k++)
+            for (int i = 0; i < 6; i++) used |= kTunings[k].midi[i] == m;
+        if (used) notes[nnotes++] = m;
+    }
+
     printf("micro-tuna self-test: McLeod pitch method on synthetic plucked strings\n\n");
-    printf("  rate   string  detune   expected     measured   error   clarity\n");
+    printf("  rate   note    detune   expected     measured   error   clarity\n");
 
     for (int r = 0; r < 2; r++) {
         float sr = rates[r];
         int n = pitch_window_for(sr);
-        for (int s = 0; s < 6; s++) {
+        for (int s = 0; s < nnotes; s++) {
+            char name[8];
+            note_name((float)notes[s], 0, name, sizeof name);
             for (int d = 0; d < 6; d++) {
-                float expected = midi_to_freq(kStringMidi[s] + detunes[d] / 100.0f);
+                float expected = midi_to_freq(notes[s] + detunes[d] / 100.0f);
                 synth_pluck(s_test_buf, n, sr, expected, 0.3f, 0.002f, &seed);
                 float f = 0.0f, c = 0.0f;
                 int ok = mpm_detect(s_test_buf, n, sr, &f, &c);
@@ -307,7 +358,7 @@ int main(void)
                 if (ok && fabsf(err) > worst) worst = fabsf(err);
                 if (!pass || d == 0)
                     printf("  %5.0f  %-6s  %+6.1f  %8.3f Hz  %8.3f Hz  %+6.3f  %.3f  %s\n",
-                           sr, kStringName[s], detunes[d], expected, f, err, c, pass ? "ok" : "FAIL");
+                           sr, name, detunes[d], expected, f, err, c, pass ? "ok" : "FAIL");
             }
         }
     }
@@ -333,12 +384,18 @@ int main(void)
 
     /* Helpers: string assignment, note names, median. */
     {
-        char name[8];
+        char sharp[8], flat[8], low[8];
         const float v[5] = { 3.0f, 1.0f, 100.0f, 2.0f, 4.0f };
-        note_name(42.2f, name, sizeof name);
+        const Tuning *std = &kTunings[0], *dadgad = &kTunings[6];
+        note_name(42.2f, 0, sharp, sizeof sharp);
+        note_name(42.2f, 1, flat, sizeof flat);
+        note_name(35.9f, 0, low, sizeof low);
         checks++;
-        if (nearest_string(40.3f) != 0 || nearest_string(57.4f) != 4 || nearest_string(61.6f) != 5 ||
-            strcmp(name, "F#2") != 0 || median(v, 5) != 3.0f || median(v, 4) != 2.5f ||
+        if (nearest_string(std, 40.3f) != 0 || nearest_string(std, 57.4f) != 4 || nearest_string(std, 61.6f) != 5 ||
+            nearest_string(dadgad, 38.4f) != 0 || nearest_string(dadgad, 57.2f) != 4 ||
+            strcmp(sharp, "F#2") != 0 || strcmp(flat, "Gb2") != 0 || strcmp(low, "C2") != 0 ||
+            !has_accidental(42) || has_accidental(40) || strcmp(dadgad->name, "DADGAD") != 0 ||
+            median(v, 5) != 3.0f || median(v, 4) != 2.5f ||
             fabsf(freq_to_midi(440.0f) - 69.0f) > 1e-4f) {
             failures++;
             printf("  helpers: FAIL\n");
@@ -456,6 +513,17 @@ EM_JS(void, mt_audio_install, (), {
         }
     }
 
+    /* Presses on the canvas, queued for C. raylib only sees a press that lasts
+     * into the next frame, and a quick trackpad tap can be shorter than that. */
+    mt.clicks = [];
+    window.addEventListener("pointerdown", function (e) {
+        var cv = document.getElementById("canvas");
+        if (!cv || e.button !== 0 || mt.state !== 2 || !mt.ctx || mt.ctx.state !== "running") return;
+        var r = cv.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0 || mt.clicks.length >= 8) return;
+        mt.clicks.push([(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]);
+    });
+
     var onGesture = function () { start(); };
     window.addEventListener("pointerdown", onGesture);
     window.addEventListener("touchend", onGesture);
@@ -491,6 +559,29 @@ EM_JS(int, mt_audio_read, (float *dst, int max), {
     return n;
 });
 
+/* Takes the oldest queued press: writes its canvas position to xy[0..1], returns 1. */
+EM_JS(int, mt_take_click, (float *xy), {
+    var mt = window.mt;
+    if (!mt || !mt.clicks || mt.clicks.length === 0) return 0;
+    var c = mt.clicks.shift();
+    HEAPF32[xy >> 2] = c[0];
+    HEAPF32[(xy >> 2) + 1] = c[1];
+    return 1;
+});
+
+/* Small settings kept in localStorage between visits (key 0: tuning, 1: chromatic). */
+EM_JS(int, mt_pref_load, (int key, int fallback), {
+    try {
+        var v = window.localStorage.getItem("micro-tuna.pref" + key);
+        if (v !== null && /^-?[0-9]+$/.test(v)) return parseInt(v, 10);
+    } catch (e) {}
+    return fallback;
+});
+
+EM_JS(void, mt_pref_save, (int key, int value), {
+    try { window.localStorage.setItem("micro-tuna.pref" + key, String(value)); } catch (e) {}
+});
+
 EM_JS(int, mt_browser_width, (), { return window.innerWidth | 0; });
 EM_JS(int, mt_browser_height, (), { return window.innerHeight | 0; });
 
@@ -504,6 +595,8 @@ static void mt_audio_install(void) {}
 static int mt_audio_state(void) { return 2; }
 static int mt_audio_error(void) { return 0; }
 static double mt_audio_sample_rate(void) { return DEMO_RATE; }
+static int mt_pref_load(int key, int fallback) { (void)key; return fallback; }
+static void mt_pref_save(int key, int value) { (void)key; (void)value; }
 
 /* Plays each string in turn, starting out of tune and drifting into tune. */
 static void demo_generate(float *dst, int n, float sr)
@@ -523,7 +616,7 @@ static void demo_generate(float *dst, int n, float sr)
             for (int h = 0; h < 8; h++) ph[h] = frand(&seed) * 2.0 * MT_PI;
         }
         float cents = detune0 * expf(-(float)note_t / 1.1f);
-        double f = midi_to_freq(kStringMidi[string] + cents / 100.0f);
+        double f = midi_to_freq(kTunings[g_tuning].midi[string] + cents / 100.0f);
         double env = (1.0 - exp(-note_t * 200.0)) * exp(-note_t / 1.6);
         double v = 0.0;
         for (int h = 0; h < 8; h++) {
@@ -588,8 +681,11 @@ typedef struct {
     double last_pitch_time;     /* when the last good reading arrived */
     float  midi;                /* smoothed pitch as a fractional MIDI note */
     float  freq;                /* same, in Hz */
-    int    string;              /* nearest string, 0 = low E */
-    float  cents;               /* offset from that string's target */
+    int    string;              /* nearest string of the current tuning, 0 = lowest */
+    int    target;              /* MIDI note the cents refer to: the string's note, or in
+                                   chromatic mode the nearest semitone */
+    int    on_string;           /* target is that string's own note */
+    float  cents;               /* offset from target */
 
     float  needle;              /* displayed needle position (cents, eased) */
     float  in_tune_time[6];     /* how long each string has held in tune */
@@ -604,6 +700,16 @@ static void tuner_init(Tuner *t, float sample_rate)
     t->sample_rate = sample_rate;
     t->window = pitch_window_for(sample_rate);
     t->level_db = -120.0f;
+}
+
+/* Works out string, target and cents from the current pitch, tuning and mode. */
+static void tuner_retarget(Tuner *t)
+{
+    const Tuning *tu = &kTunings[g_tuning];
+    t->string = nearest_string(tu, t->midi);
+    t->target = g_chromatic ? (int)lrintf(t->midi) : tu->midi[t->string];
+    t->on_string = t->target == tu->midi[t->string];
+    t->cents = (t->midi - (float)t->target) * 100.0f;
 }
 
 static int tuner_fresh(const Tuner *t, double now)
@@ -638,8 +744,7 @@ static void tuner_analyze(Tuner *t, const float *x, double now, float dt)
         t->has_pitch = 1;
         t->last_pitch_time = now;
         t->freq = midi_to_freq(t->midi);
-        t->string = nearest_string(t->midi);
-        t->cents = (t->midi - (float)kStringMidi[t->string]) * 100.0f;
+        tuner_retarget(t);
     } else if (t->has_pitch && now - t->last_pitch_time > HOLD_SECONDS) {
         t->has_pitch = 0;
         t->hist_count = 0;
@@ -659,6 +764,12 @@ static void tuner_update(Tuner *t, double now, float dt)
     for (int i = 0; i < 6; i++)
         if (i != s) t->in_tune_time[i] = 0.0f;
 
+    /* Chromatic mode, and a note that is not this string's: leave its marker alone. */
+    if (!t->on_string) {
+        t->in_tune_time[s] = 0.0f;
+        return;
+    }
+
     if (fabsf(t->cents) < IN_TUNE_CENTS) {
         t->in_tune_time[s] += dt;
         if (t->in_tune_time[s] >= IN_TUNE_HOLD) t->tuned[s] = 1;
@@ -666,6 +777,27 @@ static void tuner_update(Tuner *t, double now, float dt)
         t->in_tune_time[s] = 0.0f;
         if (fabsf(t->cents) > OUT_OF_TUNE_CENTS) t->tuned[s] = 0;
     }
+}
+
+static void tuner_reset_marks(Tuner *t)
+{
+    memset(t->tuned, 0, sizeof t->tuned);
+    memset(t->in_tune_time, 0, sizeof t->in_tune_time);
+}
+
+static void set_tuning(int index)
+{
+    g_tuning = ((index % NUM_TUNINGS) + NUM_TUNINGS) % NUM_TUNINGS;
+    tuner_reset_marks(&g_tuner);
+    if (g_tuner.has_pitch) tuner_retarget(&g_tuner);
+    mt_pref_save(0, g_tuning);
+}
+
+static void set_chromatic(int on)
+{
+    g_chromatic = on != 0;
+    if (g_tuner.has_pitch) tuner_retarget(&g_tuner);
+    mt_pref_save(1, g_chromatic);
 }
 
 /* Spectrum: Hann-windowed FFT with peak-hold that falls slowly. */
@@ -902,13 +1034,22 @@ static void draw_readout(float cx, float y, float R, const Tuner *t, double now,
     Color sc = state_color(t->cents);
     float alpha = fresh ? 1.0f : 0.6f;
 
-    draw_text_glow(FONT_DISPLAY, kStringName[t->string], cx, y, big, Fade(COL_PARCHMENT, alpha), ALIGN_CENTER);
+    int flats = kTunings[g_tuning].flats;
+    char target[8], other[8];
+    note_name((float)t->target, flats, target, sizeof target);
+    draw_text_glow(FONT_DISPLAY, target, cx, y, big, Fade(COL_PARCHMENT, alpha), ALIGN_CENTER);
     y += big * 1.02f;
 
-    char played[8];
-    note_name(t->midi, played, sizeof played);
-    draw_text(FONT_BODY, TextFormat("%.1f Hz   %+.1f cents   (%s)", t->freq, t->cents, played),
-              cx, y, 18.0f * s, Fade(COL_PARCHMENT, 0.85f * alpha), ALIGN_CENTER);
+    /* String mode: the note actually heard. Chromatic mode: the other name of a black key. */
+    const char *info = TextFormat("%.1f Hz   %+.1f cents", t->freq, t->cents);
+    if (!g_chromatic) {
+        note_name(t->midi, flats, other, sizeof other);
+        info = TextFormat("%s   (%s)", info, other);
+    } else if (has_accidental(t->target)) {
+        note_name((float)t->target, !flats, other, sizeof other);
+        info = TextFormat("%s   (= %s)", info, other);
+    }
+    draw_text(FONT_BODY, info, cx, y, 18.0f * s, Fade(COL_PARCHMENT, 0.85f * alpha), ALIGN_CENTER);
     y += 26.0f * s;
 
     const char *hint = fabsf(t->cents) < IN_TUNE_CENTS ? "in tune" : (t->cents < 0 ? "tune up" : "tune down");
@@ -920,9 +1061,10 @@ static void draw_strings(Rectangle r, const Tuner *t, double now, float s)
     float slot = r.width / 6.0f;
     float rad = fminf(slot * 0.30f, r.height * 0.34f);
     int fresh = tuner_fresh(t, now);
+    const Tuning *tu = &kTunings[g_tuning];
     for (int i = 0; i < 6; i++) {
         Vector2 c = { r.x + slot * (i + 0.5f), r.y + r.height * 0.40f };
-        int active = t->has_pitch && t->string == i;
+        int active = t->has_pitch && t->string == i && t->on_string;
         Color ring = t->tuned[i] ? COL_SAGE : (active ? COL_BRASS : COL_RULE);
 
         if (active) DrawCircleGradient((int)c.x, (int)c.y, rad * 1.9f, Fade(COL_BRASS, fresh ? 0.22f : 0.10f), Fade(COL_BRASS, 0.0f));
@@ -937,7 +1079,9 @@ static void draw_strings(Rectangle r, const Tuner *t, double now, float s)
 
         Color label = t->tuned[i] ? COL_SAGE : (active ? COL_BRASS : COL_PARCHMENT);
         float size = rad * 0.72f;
-        draw_text(FONT_DISPLAY, kStringName[i], c.x, c.y - size * 0.5f, size, label, ALIGN_CENTER);
+        char name[8];
+        note_name((float)tu->midi[i], tu->flats, name, sizeof name);
+        draw_text(FONT_DISPLAY, name, c.x, c.y - size * 0.5f, size, label, ALIGN_CENTER);
         draw_text(FONT_BODY, TextFormat("%d", 6 - i), c.x, c.y + rad + 6.0f * s, 14.0f * s, COL_WALNUT, ALIGN_CENTER);
     }
 }
@@ -1009,11 +1153,14 @@ static void draw_spectrum(Rectangle r, const Tuner *t, double now, float s)
     float bottom = in.y + in.height;
 
     /* String guides and frequency labels. */
+    const Tuning *tu = &kTunings[g_tuning];
     for (int i = 0; i < 6; i++) {
-        float f = midi_to_freq((float)kStringMidi[i]);
+        float f = midi_to_freq((float)tu->midi[i]);
         float x = in.x + in.width * logf(f / fmin) / lr;
+        char name[8];
+        note_name((float)tu->midi[i], tu->flats, name, sizeof name);
         DrawLineEx((Vector2){ x, in.y }, (Vector2){ x, bottom }, 1.0f, Fade(COL_RULE, 0.55f));
-        draw_text(FONT_BODY, kStringName[i], x, in.y - 16.0f * s, 13.0f * s, COL_WALNUT, ALIGN_CENTER);
+        draw_text(FONT_BODY, name, x, in.y - 16.0f * s, 13.0f * s, COL_WALNUT, ALIGN_CENTER);
     }
     const float marks[4] = { 100.0f, 200.0f, 500.0f, 1000.0f };
     const char *mark_names[4] = { "100 Hz", "200", "500", "1 kHz" };
@@ -1064,27 +1211,176 @@ static float ui_scale(int w, int h)
     return clampf(fminf((float)w, (float)h) / 720.0f, 0.55f, 2.2f);
 }
 
-/* Draws the header; returns its bottom edge. *reset is set when the reset button was clicked. */
-static float draw_header(int w, float s, float m, int *reset)
+/* ---- Controls: tuning picker, string/chromatic switch, reset ----------- */
+
+static int       g_menu_open;      /* the tuning list is showing */
+static Rectangle g_menu_button;    /* where the tuning button was drawn */
+
+/* Space-separated note names of a tuning, e.g. "D A D G A D". */
+static const char *tuning_notes(const Tuning *tu)
+{
+    return TextFormat("%s %s %s %s %s %s", pitch_name(tu->midi[0], tu->flats), pitch_name(tu->midi[1], tu->flats),
+                      pitch_name(tu->midi[2], tu->flats), pitch_name(tu->midi[3], tu->flats),
+                      pitch_name(tu->midi[4], tu->flats), pitch_name(tu->midi[5], tu->flats));
+}
+
+/* This frame's press, if any (see poll_click). */
+static int     g_click;
+static Vector2 g_click_pos;
+
+static void poll_click(void)
+{
+#if defined(__EMSCRIPTEN__)
+    float xy[2];
+    g_click = mt_take_click(xy);
+    g_click_pos = (Vector2){ xy[0], xy[1] };
+#else
+    g_click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    g_click_pos = GetMousePosition();
+#endif
+}
+
+static int clicked(Rectangle r)
+{
+    return g_click && CheckCollisionPointRec(g_click_pos, r);
+}
+
+/* A framed button. selected fills it; enabled = 0 ignores the mouse. Returns 1 when clicked. */
+static int ui_button(Rectangle b, const char *label, float size, int selected, int enabled)
+{
+    int hover = enabled && CheckCollisionPointRec(GetMousePosition(), b);
+    if (selected) DrawRectangleRec(b, Fade(COL_BRASS, 0.16f));
+    DrawRectangleLinesEx(b, 1.0f, selected || hover ? COL_BRASS : COL_RULE);
+    Color c = selected ? COL_BRASS : (hover ? COL_PARCHMENT : COL_WALNUT);
+    draw_text(FONT_BODY, label, b.x + b.width * 0.5f, b.y + (b.height - size) * 0.5f, size, c, ALIGN_CENTER);
+    return enabled && clicked(b);
+}
+
+/* Draws the header and the control row; returns the bottom edge. */
+static float draw_header(int w, float s, float m)
 {
     float title = 46.0f * s;
     float tag = fmaxf(10.0f, 17.0f * s);
+    const char *tagline = "the gentle art of standard tuning";
     draw_text_glow(FONT_DISPLAY, "micro-tuna", m, m, title, COL_BRASS, ALIGN_LEFT);
-    draw_text(FONT_DISPLAY, "the gentle art of standard tuning", m + 2.0f * s, m + title * 1.02f, tag, COL_EMBER, ALIGN_LEFT);
+    draw_text(FONT_DISPLAY, tagline, m + 2.0f * s, m + title * 1.02f, tag, COL_EMBER, ALIGN_LEFT);
 
     float rx = (float)w - m;
     draw_text(FONT_BODY, TextFormat("A4 = %.0f Hz", g_a4), rx, m + 4.0f * s, 16.0f * s, COL_WALNUT, ALIGN_RIGHT);
-    draw_text(FONT_BODY, "E  A  D  G  B  E", rx, m + 24.0f * s, 16.0f * s, COL_WALNUT, ALIGN_RIGHT);
+    float head_bottom = m + title * 1.02f + tag;
 
-    const char *label = "reset";
-    float size = 16.0f * s;
-    float bw = text_width(FONT_BODY, label, size) + 20.0f * s, bh = size + 10.0f * s;
-    Rectangle b = { rx - bw, m + 48.0f * s, bw, bh };
-    int hover = CheckCollisionPointRec(GetMousePosition(), b);
-    DrawRectangleLinesEx(b, 1.0f, hover ? COL_BRASS : COL_RULE);
-    draw_text(FONT_BODY, label, b.x + bw * 0.5f, b.y + 5.0f * s, size, hover ? COL_BRASS : COL_WALNUT, ALIGN_CENTER);
-    *reset = hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
-    return fmaxf(m + title * 1.02f + tag, b.y + bh);
+    /* Control sizes. The tuning button is as wide as the longest name, so it never jumps. */
+    float size = fmaxf(10.0f, 16.0f * s);
+    float pad = 10.0f * s, gap = 10.0f * s, arrow = size * 0.9f;
+    float bh = size + 12.0f * s;
+    float tw = 0.0f;
+    for (int i = 0; i < NUM_TUNINGS; i++) tw = fmaxf(tw, text_width(FONT_BODY, kTunings[i].name, size));
+    tw += 2.0f * pad + arrow;
+    float mw0 = text_width(FONT_BODY, "strings", size) + 2.0f * pad;
+    float mw1 = text_width(FONT_BODY, "chromatic", size) + 2.0f * pad;
+    float rw = text_width(FONT_BODY, "reset", size) + 2.0f * pad;
+    float row2w = mw0 + mw1 + gap + rw;
+    float total = tw + gap + row2w;
+
+    /* Wide screens: right-aligned beside the title. Narrow: centered below it,
+     * on two lines if one is not enough. */
+    float leftw = fmaxf(text_width(FONT_DISPLAY, "micro-tuna", title), text_width(FONT_DISPLAY, tagline, tag));
+    float x1, y1, x2, y2, bottom;
+    if (m + leftw + 30.0f * s + total <= rx) {
+        x1 = rx - total;
+        y1 = y2 = head_bottom - bh;
+        x2 = x1 + tw + gap;
+        bottom = head_bottom;
+    } else if (total <= w - 2.0f * m) {
+        x1 = (w - total) * 0.5f;
+        y1 = y2 = head_bottom + 10.0f * s;
+        x2 = x1 + tw + gap;
+        bottom = y1 + bh + 6.0f * s;
+    } else {
+        x1 = (w - tw) * 0.5f;
+        y1 = head_bottom + 10.0f * s;
+        x2 = (w - row2w) * 0.5f;
+        y2 = y1 + bh + 8.0f * s;
+        bottom = y2 + bh + 6.0f * s;
+    }
+
+    /* Clicks go to the tuning list while it is open; only its own button stays live. */
+    int enabled = !g_menu_open;
+
+    Rectangle tb = { x1, y1, tw, bh };
+    g_menu_button = tb;
+    int hover = CheckCollisionPointRec(GetMousePosition(), tb);
+    DrawRectangleLinesEx(tb, 1.0f, hover || g_menu_open ? COL_BRASS : COL_RULE);
+    draw_text(FONT_BODY, kTunings[g_tuning].name, tb.x + pad, tb.y + (bh - size) * 0.5f, size,
+              hover || g_menu_open ? COL_PARCHMENT : COL_BRASS, ALIGN_LEFT);
+    {
+        float ax = tb.x + tb.width - pad - arrow * 0.5f, ay = tb.y + bh * 0.5f, a = arrow * 0.32f;
+        Vector2 p0 = { ax - a, ay - a * 0.5f }, p1 = { ax, ay + a * 0.6f }, p2 = { ax + a, ay - a * 0.5f };
+        if (g_menu_open) { p0.y = ay + a * 0.5f; p1.y = ay - a * 0.6f; p2.y = ay + a * 0.5f; }
+        if (g_menu_open) DrawTriangle(p0, p2, p1, COL_BRASS);
+        else DrawTriangle(p0, p1, p2, COL_BRASS);
+    }
+    if (clicked(tb)) g_menu_open = !g_menu_open;
+
+    if (ui_button((Rectangle){ x2, y2, mw0, bh }, "strings", size, !g_chromatic, enabled)) set_chromatic(0);
+    if (ui_button((Rectangle){ x2 + mw0, y2, mw1, bh }, "chromatic", size, g_chromatic, enabled)) set_chromatic(1);
+    if (ui_button((Rectangle){ x2 + mw0 + mw1 + gap, y2, rw, bh }, "reset", size, 0, enabled)) tuner_reset_marks(&g_tuner);
+    return bottom;
+}
+
+/* The list of tunings under the tuning button. was_open: it was open before this
+ * frame's clicks, so a click now is meant for it (or closes it). */
+static void draw_tuning_menu(int w, int h, float s, int was_open)
+{
+    float size = fmaxf(10.0f, 16.0f * s);
+    float pad = 12.0f * s, row = size + 14.0f * s;
+    float namew = 0.0f, notesw = 0.0f;
+    for (int i = 0; i < NUM_TUNINGS; i++) {
+        namew = fmaxf(namew, text_width(FONT_BODY, kTunings[i].name, size));
+        notesw = fmaxf(notesw, text_width(FONT_BODY, tuning_notes(&kTunings[i]), size));
+    }
+    float mw = fmaxf(g_menu_button.width, pad * 3.0f + namew + 24.0f * s + notesw);
+    float mh = row * NUM_TUNINGS + pad;
+    Rectangle r = { g_menu_button.x, g_menu_button.y + g_menu_button.height + 4.0f * s, mw, mh };
+    if (r.x + r.width > w - 4.0f) r.x = w - 4.0f - r.width;
+    if (r.x < 4.0f) r.x = 4.0f;
+    if (r.y + r.height > h - 4.0f) r.y = fmaxf(4.0f, h - 4.0f - r.height);
+
+    DrawRectangleRec((Rectangle){ r.x + 6.0f * s, r.y + 8.0f * s, r.width, r.height }, Fade(BLACK, 0.35f));
+    DrawRectangleRec(r, Fade(COL_INK, 0.97f));
+    DrawRectangleLinesEx(r, 1.0f, COL_RULE);
+    Vector2 corners[4] = { { r.x, r.y }, { r.x + r.width, r.y }, { r.x, r.y + r.height }, { r.x + r.width, r.y + r.height } };
+    for (int i = 0; i < 4; i++) DrawPoly(corners[i], 4, 3.5f * s, 0.0f, Fade(COL_BRASS, 0.8f));
+
+    int choice = -1;
+    Vector2 mouse = GetMousePosition();
+    for (int i = 0; i < NUM_TUNINGS; i++) {
+        Rectangle rr = { r.x, r.y + pad * 0.5f + row * i, r.width, row };
+        int sel = i == g_tuning, hover = CheckCollisionPointRec(mouse, rr);
+        if (hover) DrawRectangleRec(rr, Fade(COL_BRASS, 0.10f));
+        float ty = rr.y + (row - size) * 0.5f;
+        if (sel) DrawPoly((Vector2){ rr.x + pad * 0.75f, rr.y + row * 0.5f }, 4, 3.5f * s, 0.0f, COL_BRASS);
+        draw_text(FONT_BODY, kTunings[i].name, rr.x + pad * 1.6f, ty, size, sel ? COL_BRASS : COL_PARCHMENT, ALIGN_LEFT);
+        draw_text(FONT_BODY, tuning_notes(&kTunings[i]), rr.x + rr.width - pad, ty, size, sel ? COL_BRASS : COL_WALNUT, ALIGN_RIGHT);
+        if (clicked(rr)) choice = i;
+    }
+
+    if (!was_open || !g_click) return;
+    if (choice >= 0) {
+        set_tuning(choice);
+        g_menu_open = 0;
+    } else if (!clicked(r) && !clicked(g_menu_button)) {
+        g_menu_open = 0;
+    }
+}
+
+/* Keyboard: T / Shift+T next / previous tuning, C chromatic on/off, R reset. */
+static void handle_keys(void)
+{
+    int shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+    if (IsKeyPressed(KEY_T)) set_tuning(g_tuning + (shift ? -1 : 1));
+    if (IsKeyPressed(KEY_C)) set_chromatic(!g_chromatic);
+    if (IsKeyPressed(KEY_R)) tuner_reset_marks(&g_tuner);
 }
 
 static void draw_tuner_screen(int w, int h, double now)
@@ -1092,12 +1388,10 @@ static void draw_tuner_screen(int w, int h, double now)
     float s = ui_scale(w, h);
     float m = fmaxf(12.0f, fminf((float)w, (float)h) * 0.025f);
 
-    int reset = 0;
-    float y = draw_header(w, s, m, &reset) + 12.0f * s;
-    if (reset || IsKeyPressed(KEY_R)) {
-        memset(g_tuner.tuned, 0, sizeof g_tuner.tuned);
-        memset(g_tuner.in_tune_time, 0, sizeof g_tuner.in_tune_time);
-    }
+    int menu_was_open = g_menu_open;
+    poll_click();
+    handle_keys();
+    float y = draw_header(w, s, m) + 12.0f * s;
 
     draw_flourish(w * 0.5f, y, fminf(w * 0.32f, 240.0f * s), s, Fade(COL_BRASS, 0.75f));
     y += 14.0f * s;
@@ -1139,6 +1433,8 @@ static void draw_tuner_screen(int w, int h, double now)
 #if !defined(__EMSCRIPTEN__)
     draw_text(FONT_BODY, "demo signal (native build)", w - m, h - m * 0.5f - 14.0f * s, 14.0f * s, Fade(COL_WALNUT, 0.8f), ALIGN_RIGHT);
 #endif
+
+    if (g_menu_open) draw_tuning_menu(w, h, s, menu_was_open);
 }
 
 static void draw_start_screen(int w, int h, double now, int state, int err)
@@ -1244,6 +1540,9 @@ int main(void)
     init_textures();
     spectrum_init();
     tuner_init(&g_tuner, 0.0f);
+    g_tuning = mt_pref_load(0, 0);
+    if (g_tuning < 0 || g_tuning >= NUM_TUNINGS) g_tuning = 0;
+    g_chromatic = mt_pref_load(1, 0) != 0;
 
 #if defined(__EMSCRIPTEN__)
     emscripten_set_main_loop(frame, 0, 1);

@@ -10,6 +10,13 @@ micro-tuna listens to your guitar through the microphone and shows you, in real 
 
 The first goal is plain: open the page, allow the microphone, tune to **standard tuning (E A D G B E)**, and you're done.
 
+It also does two things beyond that:
+
+- **Tunings.** Pick a tuning from the list at the top: Standard, Half step down, Whole step down, Drop D, Double drop D, Drop C, DADGAD, Open D, Open G, Open E or Open C. The string medallions, the spectrum guides and the target notes follow the tuning.
+- **Chromatic mode.** In `strings` mode (the default) the needle measures against the nearest string of the chosen tuning. In `chromatic` mode it measures against the nearest semitone, sharps and flats included (shown as e.g. `F#2 (= Gb2)`), so you can tune any string to any note. The display stays the same; a string medallion still lights up and gets marked as tuned when the note is that string's own note.
+
+Keys: `T` / `Shift+T` next / previous tuning, `C` chromatic on/off, `R` reset the tuned markers. The web build remembers the tuning and the mode between visits (`localStorage`).
+
 > **Status:** first implementation of Phase 1. The pitch detector passes its self-test (`make test`). The web build has not been tested in a browser yet.
 >
 > The look is described in [STYLE.md](STYLE.md).
@@ -138,7 +145,7 @@ These are ideas for after Phase 1 works well. They are listed so the Phase 1 des
 ### Phase 2: more tunings and settings
 
 - Reference pitch other than 440 Hz (for example 432–446 Hz)
-- Alternate tunings: Drop D, DADGAD, Open G, half-step down, and so on
+- ~~Alternate tunings: Drop D, DADGAD, Open G, half-step down, and so on~~ (done, plus a chromatic mode)
 - Manual string selection, as an alternative to auto detection
 - Other instruments (bass, ukulele)
 
