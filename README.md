@@ -6,7 +6,7 @@
   <img src="docs/media/tuning.gif" width="720" alt="micro-tuna tuning a guitar: each string is plucked, the needle swings from 'tune up' or 'tune down' to 'in tune', and the string's marker turns green until all six are done">
 </p>
 
-**Tune your guitar anywhere.** micro-tuna is a guitar tuner that runs in a web page. 
+micro-tuna is a guitar tuner that runs in a single self-contained web page built on top of raylib+WebAssembly. 
 
 > [!TIP]
 > **Try it live: [jmwoll.github.io/micro-tuna](https://jmwoll.github.io/micro-tuna/)**
@@ -19,20 +19,10 @@
   <a href="https://jmwoll.github.io/micro-tuna/media/micro-tuna-intro.mp4"><img src="docs/media/micro-tuna-intro-poster.jpg" width="720" alt="Play the 30-second micro-tuna intro video"></a>
 </p>
 
-A 30-second introduction with music: what the tuner shows, how it hears the right note, and where the project is going. Click the picture to play it, or [download the MP4](docs/media/micro-tuna-intro.mp4) (16 MB).
-
-## What it does
-
-- **Finds the string for you.** Pluck any string. micro-tuna works out which one it is and shows how many cents sharp or flat it is, on a needle that says "tune up", "tune down" or "in tune".
-- **Keeps track.** Each string gets a marker once it has held in tune, so you can see at a glance which ones are done.
-- **Handles more than standard tuning.** Choose Standard, Half or Whole step down, Drop D, Double drop D, Drop C, DADGAD, or Open D, G, E or C. Or switch to **chromatic** mode to tune any string to any note.
-- **Shows what it hears.** A live oscilloscope and spectrum show the waveform and its harmonics. You can see, for example, when a low E's fundamental is weaker than its overtones.
+Choose Standard, Half or Whole step down, Drop D, Double drop D, Drop C, DADGAD, or Open D, G, E or C. Or switch to **chromatic** mode to tune any string to any note.
+A live oscilloscope and spectrum show the waveform and its harmonics. You can see, for example, when a low E's fundamental is weaker than its overtones.
 
 Keys: `T` / `Shift+T` next or previous tuning, `C` chromatic on or off, `R` clear the tuned markers. Your tuning and mode are remembered between visits.
-
-## Status
-
-The tuner works. It reads pitch to within a tenth of a cent on test signals and runs in Chromium on desktop and phone-sized screens. It hasn't been tested yet on Firefox, Safari, real phones, or with a real guitar.
 
 ## Build it yourself
 
