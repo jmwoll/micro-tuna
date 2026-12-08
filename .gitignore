@@ -16,3 +16,6 @@
 .idea/
 *.swp
 .DS_Store
+
+# Promo video: soundtrack, render scripts and output (local only)
+/video/
