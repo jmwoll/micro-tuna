@@ -6,11 +6,11 @@
 - Live oscilloscope and spectrum
 - Alternate tunings (Drop D, DADGAD, Open G and more) and a chromatic mode
 - Layout that works on desktop and on a phone held either way
+- Published on GitHub Pages at https://jmwoll.github.io/micro-tuna/
 
 ## Next
 
 - Test on Firefox and Safari, and on real phones with a real guitar (so far: Chromium, with generated tones)
-- Publish on GitHub Pages, built and deployed by GitHub Actions on every push to `main`
 - Reference pitch other than 440 Hz (for example 432–446 Hz)
 - Pick a string by hand, as an alternative to automatic detection
 - Other instruments: bass, ukulele

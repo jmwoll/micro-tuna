@@ -4,6 +4,7 @@
 #   make raylib   fetch and build raylib for the web (once)
 #   make          build build/index.html (+ .js, .wasm)
 #   make serve    serve build/ on http://localhost:8000
+#   make pages    copy the web build into docs/, which GitHub Pages serves from main
 #   make test     run the pitch-detector self-test natively (plain cc, no raylib)
 #   make native   desktop build with a synthetic demo signal (needs raylib, e.g. brew install raylib)
 #   make clean    remove build output
@@ -26,6 +27,7 @@ HOST_CC       ?= cc
 SRC           := src/micro_tuna.c
 OUT_DIR       := build
 OUT           := $(OUT_DIR)/index.html
+PAGES_DIR     := docs
 
 RAYLIB_VERSION ?= 5.5
 RAYLIB_DIR     ?= vendor/raylib
@@ -47,7 +49,7 @@ LDFLAGS := $(RAYLIB_LIB) \
 
 HOST_CFLAGS := -std=c99 -Wall -Wextra -pedantic -O2
 
-.PHONY: all emsdk raylib serve test native clean distclean
+.PHONY: all emsdk raylib serve pages test native clean distclean
 
 all: $(OUT)
 
@@ -70,6 +72,14 @@ $(RAYLIB_LIB):
 
 serve: $(OUT)
 	python3 -m http.server 8000 --bind 127.0.0.1 --directory $(OUT_DIR)
+
+# The published site: commit docs/ and push to update https://jmwoll.github.io/micro-tuna/
+# (.nojekyll makes Pages serve the files as they are, without a Jekyll build).
+pages: $(OUT)
+	mkdir -p $(PAGES_DIR)
+	rm -f $(PAGES_DIR)/index.*
+	cp $(OUT_DIR)/index.* $(PAGES_DIR)/
+	touch $(PAGES_DIR)/.nojekyll
 
 test: | $(OUT_DIR)
 	$(HOST_CC) $(HOST_CFLAGS) -DMT_SELFTEST $(SRC) -o $(OUT_DIR)/selftest -lm

@@ -1,6 +1,6 @@
 # micro-tuna 🎸🐟
 
-**Tune your guitar anywhere.** micro-tuna is a guitar tuner that runs in a web page. Open it on your phone or laptop, allow the microphone, pluck a string, and it tells you which way to turn the peg. There's nothing to install and no account, and the sound is analysed on your device and never leaves it.
+**Tune your guitar anywhere.** micro-tuna is a guitar tuner that runs in a web page: **[jmwoll.github.io/micro-tuna](https://jmwoll.github.io/micro-tuna/)**. Open it on your phone or laptop, allow the microphone, pluck a string, and it tells you which way to turn the peg. There's nothing to install and no account, and the sound is analysed on your device and never leaves it.
 
 ## What it does
 
@@ -13,13 +13,13 @@ Keys: `T` / `Shift+T` next or previous tuning, `C` chromatic on or off, `R` clea
 
 ## Where it's going
 
-The name comes from the longer-term goal: **micro-tuning for a song**. Standard tuning is a compromise that makes every key sound equally good, and no chord perfectly pure. micro-tuna will be able to nudge each string by a few cents to suit the chords a song actually uses, so they ring sweeter, and then tune you to those pitches. See the [roadmap](docs/roadmap.md) and the [research notes](research/guitar-tuning.md).
+The name comes from the longer-term goal: **micro-tuning for a song**. Standard tuning is a compromise that makes every key sound equally good, and no chord perfectly pure. micro-tuna will be able to nudge each string by a few cents to suit the chords a song actually uses, so they ring sweeter, and then tune you to those pitches. See the [roadmap](doc/roadmap.md) and the [research notes](research/guitar-tuning.md).
 
 ## Status
 
-The tuner works. It reads pitch to within a tenth of a cent on test signals and runs in Chromium on desktop and phone-sized screens. It hasn't been tested yet on Firefox, Safari, real phones, or with a real guitar, and it isn't hosted anywhere yet, so for now you build it yourself.
+The tuner works. It reads pitch to within a tenth of a cent on test signals and runs in Chromium on desktop and phone-sized screens. It hasn't been tested yet on Firefox, Safari, real phones, or with a real guitar.
 
-## Try it
+## Build it yourself
 
 You need `make`, `git` and Python 3.10 or newer. Everything else is downloaded into the project folder.
 
@@ -28,15 +28,15 @@ make emsdk && make raylib   # once: fetch the Emscripten SDK and raylib (~1.6 GB
 make serve                  # build, then open http://localhost:8000
 ```
 
-More options, including a desktop build and the pitch-detector self-test, are in [docs/building.md](docs/building.md).
+More options, including a desktop build and the pitch-detector self-test, are in [doc/building.md](doc/building.md).
 
 ## Under the hood
 
 micro-tuna is one C99 file ([src/micro_tuna.c](src/micro_tuna.c)) that uses [raylib](https://www.raylib.com/) for graphics and is compiled to WebAssembly with [Emscripten](https://emscripten.org/). Pitch detection uses the McLeod pitch method, which doesn't jump an octave on a guitar's strong harmonics. Details:
 
-- [How it works](docs/how-it-works.md): signal pipeline, pitch detection, microphone access
-- [Building](docs/building.md): requirements, make targets, repository layout
-- [Roadmap](docs/roadmap.md): what's done and what's next
+- [How it works](doc/how-it-works.md): signal pipeline, pitch detection, microphone access
+- [Building](doc/building.md): requirements, make targets, repository layout
+- [Roadmap](doc/roadmap.md): what's done and what's next
 - [STYLE.md](STYLE.md): the look and feel
 
 ## License

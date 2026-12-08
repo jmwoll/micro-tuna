@@ -8,6 +8,8 @@
 *.o
 *.a
 *.wasm
+# ...except the published site (make pages)
+!/docs/index.wasm
 
 # Editors and OS
 .vscode/
