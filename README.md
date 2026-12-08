@@ -6,12 +6,12 @@
   <img src="docs/media/tuning.gif" width="720" alt="micro-tuna tuning a guitar: each string is plucked, the needle swings from 'tune up' or 'tune down' to 'in tune', and the string's marker turns green until all six are done">
 </p>
 
-**Tune your guitar anywhere.** micro-tuna is a guitar tuner that runs in a web page. Pluck a string: it works out which one it is and tells you which way to turn the peg.
+**Tune your guitar anywhere.** micro-tuna is a guitar tuner that runs in a web page. 
 
 > [!TIP]
 > **Try it live: [jmwoll.github.io/micro-tuna](https://jmwoll.github.io/micro-tuna/)**
 >
-> Open it on your phone or laptop, allow the microphone and pluck a string. There's nothing to install and no account, and the sound is analysed on your device and never leaves it.
+> Open it on your phone or laptop, allow the microphone. There's nothing to install and no account, and the sound is analysed on your device and never leaves it.
 
 ### Watch the intro
 
@@ -29,10 +29,6 @@ A 30-second introduction with music: what the tuner shows, how it hears the righ
 - **Shows what it hears.** A live oscilloscope and spectrum show the waveform and its harmonics. You can see, for example, when a low E's fundamental is weaker than its overtones.
 
 Keys: `T` / `Shift+T` next or previous tuning, `C` chromatic on or off, `R` clear the tuned markers. Your tuning and mode are remembered between visits.
-
-## Where it's going
-
-The name comes from the longer-term goal: **micro-tuning for a song**. Standard tuning is a compromise that makes every key sound equally good, and no chord perfectly pure. micro-tuna will be able to nudge each string by a few cents to suit the chords a song actually uses, so they ring sweeter, and then tune you to those pitches. See the [roadmap](doc/roadmap.md) and the [research notes](research/guitar-tuning.md).
 
 ## Status
 
