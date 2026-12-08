@@ -1,6 +1,25 @@
 # micro-tuna 🎸🐟
 
-**Tune your guitar anywhere.** micro-tuna is a guitar tuner that runs in a web page: **[jmwoll.github.io/micro-tuna](https://jmwoll.github.io/micro-tuna/)**. Open it on your phone or laptop, allow the microphone, pluck a string, and it tells you which way to turn the peg. There's nothing to install and no account, and the sound is analysed on your device and never leaves it.
+## About this project
+
+<p align="center">
+  <img src="docs/media/tuning.gif" width="720" alt="micro-tuna tuning a guitar: each string is plucked, the needle swings from 'tune up' or 'tune down' to 'in tune', and the string's marker turns green until all six are done">
+</p>
+
+**Tune your guitar anywhere.** micro-tuna is a guitar tuner that runs in a web page. Pluck a string: it works out which one it is and tells you which way to turn the peg.
+
+> [!TIP]
+> **Try it live: [jmwoll.github.io/micro-tuna](https://jmwoll.github.io/micro-tuna/)**
+>
+> Open it on your phone or laptop, allow the microphone and pluck a string. There's nothing to install and no account, and the sound is analysed on your device and never leaves it.
+
+### Watch the intro
+
+<p align="center">
+  <a href="https://jmwoll.github.io/micro-tuna/media/micro-tuna-intro.mp4"><img src="docs/media/micro-tuna-intro-poster.jpg" width="720" alt="Play the 30-second micro-tuna intro video"></a>
+</p>
+
+A 30-second introduction with music: what the tuner shows, how it hears the right note, and where the project is going. Click the picture to play it, or [download the MP4](docs/media/micro-tuna-intro.mp4) (16 MB).
 
 ## What it does
 
