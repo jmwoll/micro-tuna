@@ -584,6 +584,11 @@ EM_JS(void, mt_pref_save, (int key, int value), {
 
 EM_JS(int, mt_browser_width, (), { return window.innerWidth | 0; });
 EM_JS(int, mt_browser_height, (), { return window.innerHeight | 0; });
+/* The canvas backing size. Emscripten's GLFW resets it to its own stored window
+ * size when devicePixelRatio changes (browser zoom), after raylib has already
+ * resized for the window, so it can disagree with GetScreenWidth/Height. */
+EM_JS(int, mt_canvas_width, (), { var c = document.getElementById("canvas"); return c ? c.width | 0 : 0; });
+EM_JS(int, mt_canvas_height, (), { var c = document.getElementById("canvas"); return c ? c.height | 0 : 0; });
 
 #else /* native desktop build: a synthetic guitar instead of a microphone */
 
@@ -1261,7 +1266,7 @@ static float draw_header(int w, float s, float m)
 {
     float title = 46.0f * s;
     float tag = fmaxf(10.0f, 17.0f * s);
-    const char *tagline = "the gentle art of standard tuning";
+    const char *tagline = "tune your guitar anywhere";
     draw_text_glow(FONT_DISPLAY, "micro-tuna", m, m, title, COL_BRASS, ALIGN_LEFT);
     draw_text(FONT_DISPLAY, tagline, m + 2.0f * s, m + title * 1.02f, tag, COL_EMBER, ALIGN_LEFT);
 
@@ -1451,7 +1456,7 @@ static void draw_start_screen(int w, int h, double now, int state, int err)
 
     float title = 76.0f * s;
     draw_text_glow(FONT_DISPLAY, "micro-tuna", cx, cy - title * 0.75f, title, COL_BRASS, ALIGN_CENTER);
-    draw_text(FONT_DISPLAY, "the gentle art of standard tuning", cx, cy + 22.0f * s, 22.0f * s, COL_EMBER, ALIGN_CENTER);
+    draw_text(FONT_DISPLAY, "tune your guitar anywhere", cx, cy + 22.0f * s, 22.0f * s, COL_EMBER, ALIGN_CENTER);
     draw_flourish(cx, cy + 62.0f * s, fminf(w * 0.35f, 220.0f * s), s, Fade(COL_BRASS, 0.75f));
 
     const char *line1 = NULL, *line2 = NULL;
@@ -1489,7 +1494,9 @@ static void frame(void)
 {
 #if defined(__EMSCRIPTEN__)
     int bw = mt_browser_width(), bh = mt_browser_height();
-    if (bw > 0 && bh > 0 && (bw != GetScreenWidth() || bh != GetScreenHeight())) SetWindowSize(bw, bh);
+    if (bw > 0 && bh > 0 && (bw != GetScreenWidth() || bh != GetScreenHeight() ||
+                             bw != mt_canvas_width() || bh != mt_canvas_height()))
+        SetWindowSize(bw, bh);
 #endif
     double now = GetTime();
     float dt = fminf(GetFrameTime(), 0.1f);
